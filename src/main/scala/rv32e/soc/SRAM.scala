@@ -4,45 +4,52 @@ import chisel3._
 import chisel3.util._
 import rv32e.common._
 
-// SRAM 控制器
-class SRAM(size: Int = 256 * 1024) extends Module {  // 默认256KB
+// SRAM 控制器 - 可综合版本
+class SRAM(size: Int = 256 * 1024) extends Module {
   val io = IO(new Bundle {
     val wb = Flipped(new WishboneSlave(32, 32))
   })
 
-  // 内存数组 (按字节组织，但以字为单位访问)
+  // 内存数组 - 使用4个字节bank实现字节写使能
   val wordSize = size / 4
-  val mem = SyncReadMem(wordSize, UInt(32.W))
+  val mem0 = SyncReadMem(wordSize, UInt(8.W))  // 字节0
+  val mem1 = SyncReadMem(wordSize, UInt(8.W))  // 字节1
+  val mem2 = SyncReadMem(wordSize, UInt(8.W))  // 字节2
+  val mem3 = SyncReadMem(wordSize, UInt(8.W))  // 字节3
 
   // Wishbone接口信号
   val addr = io.wb.adr(log2Ceil(wordSize) + 1, 2)  // 字地址
   val writeData = io.wb.dat_w
-  val readData = Wire(UInt(32.W))
 
-  // 默认输出
-  io.wb.dat_r := 0.U
-  io.wb.ack := RegNext(io.wb.cyc && io.wb.stb)  // 延迟一个周期应答
+  // 延迟一个周期的应答
+  val ack_reg = RegNext(io.wb.cyc && io.wb.stb, false.B)
+  io.wb.ack := ack_reg
   io.wb.err := false.B
 
-  // 读操作
-  readData := mem.read(addr, io.wb.cyc && io.wb.stb && !io.wb.we)
-  io.wb.dat_r := RegNext(readData)
+  // 读操作 - 每个bank独立读取
+  val read_enable = io.wb.cyc && io.wb.stb && !io.wb.we
+  val read_data0 = mem0.read(addr, read_enable)
+  val read_data1 = mem1.read(addr, read_enable)
+  val read_data2 = mem2.read(addr, read_enable)
+  val read_data3 = mem3.read(addr, read_enable)
 
-  // 写操作
+  val read_data = Cat(read_data3, read_data2, read_data1, read_data0)
+  io.wb.dat_r := RegNext(read_data, 0.U)
+
+  // 写操作 - 每个bank根据sel独立写入
   when(io.wb.cyc && io.wb.stb && io.wb.we) {
-    // 字节写使能
-    val writeMask = io.wb.sel
-    val oldData = mem.read(addr)
-    val newData = Wire(UInt(32.W))
-
-    newData := Cat(
-      Mux(writeMask(3), writeData(31, 24), oldData(31, 24)),
-      Mux(writeMask(2), writeData(23, 16), oldData(23, 16)),
-      Mux(writeMask(1), writeData(15, 8), oldData(15, 8)),
-      Mux(writeMask(0), writeData(7, 0), oldData(7, 0))
-    )
-
-    mem.write(addr, newData)
+    when(io.wb.sel(0)) {
+      mem0.write(addr, writeData(7, 0))
+    }
+    when(io.wb.sel(1)) {
+      mem1.write(addr, writeData(15, 8))
+    }
+    when(io.wb.sel(2)) {
+      mem2.write(addr, writeData(23, 16))
+    }
+    when(io.wb.sel(3)) {
+      mem3.write(addr, writeData(31, 24))
+    }
   }
 }
 
@@ -53,35 +60,43 @@ class SRAMWithInit(size: Int = 256 * 1024, initFile: String = "") extends Module
   })
 
   val wordSize = size / 4
-  val mem = if (initFile.nonEmpty) {
-    SyncReadMem(wordSize, UInt(32.W))  // TODO: 添加初始化支持
-  } else {
-    SyncReadMem(wordSize, UInt(32.W))
-  }
+
+  // 使用4个字节bank
+  val mem0 = SyncReadMem(wordSize, UInt(8.W))
+  val mem1 = SyncReadMem(wordSize, UInt(8.W))
+  val mem2 = SyncReadMem(wordSize, UInt(8.W))
+  val mem3 = SyncReadMem(wordSize, UInt(8.W))
 
   val addr = io.wb.adr(log2Ceil(wordSize) + 1, 2)
   val writeData = io.wb.dat_w
-  val readData = Wire(UInt(32.W))
 
-  io.wb.dat_r := 0.U
-  io.wb.ack := RegNext(io.wb.cyc && io.wb.stb)
+  val ack_reg = RegNext(io.wb.cyc && io.wb.stb, false.B)
+  io.wb.ack := ack_reg
   io.wb.err := false.B
 
-  readData := mem.read(addr, io.wb.cyc && io.wb.stb && !io.wb.we)
-  io.wb.dat_r := RegNext(readData)
+  // 读操作
+  val read_enable = io.wb.cyc && io.wb.stb && !io.wb.we
+  val read_data0 = mem0.read(addr, read_enable)
+  val read_data1 = mem1.read(addr, read_enable)
+  val read_data2 = mem2.read(addr, read_enable)
+  val read_data3 = mem3.read(addr, read_enable)
 
+  val read_data = Cat(read_data3, read_data2, read_data1, read_data0)
+  io.wb.dat_r := RegNext(read_data, 0.U)
+
+  // 写操作
   when(io.wb.cyc && io.wb.stb && io.wb.we) {
-    val writeMask = io.wb.sel
-    val oldData = mem.read(addr)
-    val newData = Wire(UInt(32.W))
-
-    newData := Cat(
-      Mux(writeMask(3), writeData(31, 24), oldData(31, 24)),
-      Mux(writeMask(2), writeData(23, 16), oldData(23, 16)),
-      Mux(writeMask(1), writeData(15, 8), oldData(15, 8)),
-      Mux(writeMask(0), writeData(7, 0), oldData(7, 0))
-    )
-
-    mem.write(addr, newData)
+    when(io.wb.sel(0)) {
+      mem0.write(addr, writeData(7, 0))
+    }
+    when(io.wb.sel(1)) {
+      mem1.write(addr, writeData(15, 8))
+    }
+    when(io.wb.sel(2)) {
+      mem2.write(addr, writeData(23, 16))
+    }
+    when(io.wb.sel(3)) {
+      mem3.write(addr, writeData(31, 24))
+    }
   }
 }
