@@ -38,7 +38,7 @@ all: $(BIN) $(HEX) $(LST)
 
 # 生成ELF
 $(ELF): $(ALL_OBJS)
-	$(CC) $(LDFLAGS) -o $@ $^
+	$(CC) $(LDFLAGS) -o $@ $^ -lgcc
 	$(SIZE) $@
 
 # 生成BIN

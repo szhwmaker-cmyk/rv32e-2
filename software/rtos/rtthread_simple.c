@@ -2,6 +2,7 @@
 // 适用于RV32E SoC
 
 #include <stdint.h>
+#include <stddef.h>  // 定义NULL
 #include "board.h"
 
 // 任务控制块
