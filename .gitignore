@@ -1,0 +1,41 @@
+# Mill
+out/
+.metals/
+.bloop/
+.bsp/
+project/metals.sbt
+
+# Chisel生成文件
+generated/
+test_run_dir/
+*.fir
+*.v
+*.anno.json
+
+# Scala
+target/
+*.class
+*.log
+*.jar
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.project
+.classpath
+.settings/
+
+# Software编译产物
+software/**/*.o
+software/**/*.elf
+software/**/*.bin
+software/**/*.hex
+software/**/*.lst
+software/**/*.map
+
+# 临时文件
+*.swp
+*.swo
+*~
+.DS_Store
